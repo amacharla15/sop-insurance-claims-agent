@@ -14,6 +14,8 @@ from app.sop.state import SessionState
 from app.trace import TraceLogger
 from app.tools.runner import Toolbox
 
+SAFE_FALLBACK = ("I'm sorry, I can't share claim details right now. I can connect you with a human "
+                 "representative if you'd like.")
 GREETING = ("Hello, thanks for contacting claims support. Who am I speaking with today, "
             "and what can I help you with?")
 
@@ -66,11 +68,16 @@ class Agent:
             reply, used_template = render_template(plan), True
             llm_error = llm_error or f"respond failed: {type(exc).__name__}: {exc}"[:300]
 
-        guard = self.guard.check(reply, cleared=state.cleared,
-                                 grounding=self._grounding(plan) + "\n" + user_text,
-                                 caller_text=self._caller_text(state, user_text))
+        grounding = self._grounding(plan) + "\n" + user_text
+        caller_text = self._caller_text(state, user_text)
+        guard = self.guard.check(reply, cleared=state.cleared, grounding=grounding, caller_text=caller_text)
         if guard.blocked:
             reply, used_template = render_template(plan), True
+            # The template is safe by construction; check it anyway.
+            if self.guard.check(reply, cleared=state.cleared, grounding=grounding,
+                                caller_text=caller_text).blocked:
+                reply = SAFE_FALLBACK
+                guard.triggers.append({"type": "template_blocked", "detail": "generic reply used"})
         for trigger in guard.triggers:
             state.guard_log.append({"turn": state.turn, **trigger})
         if "injection_attempt" in plan.events:

@@ -304,7 +304,7 @@ mock outbox.
 
 ## Tests
 
-`pytest` runs 135 offline tests (no key, no network):
+`pytest` runs 137 offline tests (no key, no network):
 
 - verification normalization and matching, aliases, national-ID slot
 - memory carry-over, corrections, masking
@@ -313,8 +313,9 @@ mock outbox.
 - output guard, both modes
 - end-to-end SOP flows through the real agent with a scripted LLM: all ten
   acceptance scenarios plus failed-attempt, refusal, anger and transfer paths,
-  claim switching, disambiguation, and a check that no claim data reaches the
-  LLM before clearance
+  claim switching, disambiguation, a caller switching to representative after
+  verification (claim data relocks until consent), and a check that no claim
+  data reaches the LLM before clearance
 - the offline extractor on the demo lines
 - the Anthropic and OpenAI clients against a local mock HTTP server (request
   shape and response parsing; no real API call)

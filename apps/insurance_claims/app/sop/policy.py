@@ -134,6 +134,12 @@ class Policy:
         else:
             if state.awaiting == "transfer_offer":
                 state.awaiting = None
+            if state.phase != Phase.VERIFY_ID and not state.cleared:
+                # e.g. a verified caller now says they're calling for someone
+                # else: claim data is locked again until consent is approved.
+                plan.events.append("clearance_lost")
+                state.active_case_id = None
+                self._goto(t, Phase.VERIFY_ID)
             self._scope_and_route(t)
 
         plan.phase = state.phase
@@ -217,8 +223,12 @@ class Policy:
         state = t.state
         if state.phase == Phase.VERIFY_ID:
             if state.verification.verified and not state.cleared:
-                return ("I can arrange a callback once consent comes through, or transfer you to "
-                        "a human representative. Which would you prefer?")
+                if state.consent.status == "timed_out":
+                    return ("I can arrange a callback once consent comes through, or transfer you to "
+                            "a human representative. Which would you prefer?")
+                if not state.memory.get("representative_name"):
+                    return "Could you tell me your own name?"
+                return "Would you like me to transfer you to a human representative?"
             return self._identity_ask(t) or "Would you like me to connect you with a human representative?"
         if state.phase == Phase.RESOLVE_INTENT:
             if state.awaiting == "case_confirmation":

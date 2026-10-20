@@ -471,3 +471,26 @@ def test_phase_order(convo):
         convo.say(text, ex)
         phases.append(convo.phase)
     assert phases == ["RESOLVE_INTENT", "PROCESS_CASE", "POST_PROCESS", "END"]
+
+
+def test_role_change_after_verification_relocks_claim_data(convo, fixtures):
+    verified_margaret(convo)
+    r = convo.say("Actually, I'm her son David Chen calling for her.",
+                  X(caller_role="representative", representative_name="David Chen",
+                    relationship_to_policyholder="son"))
+    assert "clearance_lost" in r.plan.events
+    assert convo.state.consent.status == "approved"   # default scenario, David is on file
+    assert convo.state.cleared
+
+
+def test_role_change_with_consent_timeout_discloses_nothing(make_convo, fixtures):
+    convo = make_convo("timeout")
+    verified_margaret(convo)
+    r = convo.say("Actually, I'm her son calling for her.", X(caller_role="representative"))
+    assert convo.phase == "VERIFY_ID" and not convo.state.cleared
+    assert r.plan.next_ask == "Before I continue, could you tell me your own name?"
+    r = convo.say("David Chen", X(representative_name="David Chen"))
+    assert convo.state.consent.status == "timed_out"
+    assert leaks(fixtures, r.reply) == []
+    r = convo.say("What does the claim say?", X(case_questions=["claim_summary"]))
+    assert convo.phase == "VERIFY_ID" and not set(tool_names(r)) & CLAIM_TOOLS

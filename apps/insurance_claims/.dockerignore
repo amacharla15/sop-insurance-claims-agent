@@ -1,0 +1,9 @@
+# Keep secrets, local environments and runtime output out of the image.
+.env
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+var
+*.zip

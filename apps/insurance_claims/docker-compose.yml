@@ -1,0 +1,24 @@
+# docker compose up --build
+# Values come from the shell or from .env next to this file (see .env.example).
+name: sop-claims-agent
+
+services:
+  claims-agent:
+    build: .
+    image: sop-claims-agent
+    ports:
+      - "8000:8000"
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      # Unset -> low; set it empty for models without an effort setting.
+      LLM_EFFORT: ${LLM_EFFORT-low}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SOP_TODAY: ${SOP_TODAY:-}
+    volumes:
+      - claims-data:/data
+    restart: unless-stopped
+
+volumes:
+  claims-data:

@@ -12,10 +12,15 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeVar
+
+from pydantic import BaseModel
 
 from app.llm.schemas import Extraction
 from app.sop.plan import TurnPlan
+
+
+T = TypeVar("T", bound=BaseModel)
 
 
 class LLMError(Exception):
@@ -65,13 +70,12 @@ class AnthropicLLM:
             kwargs["output_config"] = {"effort": effort}
         return kwargs
 
-    def extract(self, user_text: str, context: ExtractionContext) -> Extraction:
-        from app.llm.prompts import EXTRACTION_SYSTEM, build_extraction_message
-
+    def parse(self, system: str, user: str, schema: type[T]) -> T:
+        """One structured-output call: a single user message parsed into `schema`."""
         response = self.client.beta.messages.parse(
-            system=EXTRACTION_SYSTEM,
-            messages=[{"role": "user", "content": build_extraction_message(user_text, context)}],
-            output_format=Extraction,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_format=schema,
             **self._common(),
         )
         if response.stop_reason == "refusal":
@@ -79,6 +83,11 @@ class AnthropicLLM:
         if response.parsed_output is None:
             raise LLMError(f"no structured output (stop_reason={response.stop_reason})")
         return response.parsed_output
+
+    def extract(self, user_text: str, context: ExtractionContext) -> Extraction:
+        from app.llm.prompts import EXTRACTION_SYSTEM, build_extraction_message
+
+        return self.parse(EXTRACTION_SYSTEM, build_extraction_message(user_text, context), Extraction)
 
     def respond(self, plan: TurnPlan, history: list[dict], user_text: str) -> str:
         from app.llm.prompts import RESPOND_SYSTEM, build_respond_messages
@@ -102,18 +111,22 @@ class OpenAILLM:
         self.model = model
         self.client = openai.OpenAI(api_key=api_key, timeout=120.0, max_retries=2)
 
-    def extract(self, user_text: str, context: ExtractionContext) -> Extraction:
-        from app.llm.prompts import EXTRACTION_SYSTEM, build_extraction_message
-
+    def parse(self, system: str, user: str, schema: type[T]) -> T:
+        """One structured-output call: a single user message parsed into `schema`."""
         response = self.client.responses.parse(
             model=self.model,
-            instructions=EXTRACTION_SYSTEM,
-            input=[{"role": "user", "content": build_extraction_message(user_text, context)}],
-            text_format=Extraction,
+            instructions=system,
+            input=[{"role": "user", "content": user}],
+            text_format=schema,
         )
         if response.output_parsed is None:
             raise LLMError("no structured output")
         return response.output_parsed
+
+    def extract(self, user_text: str, context: ExtractionContext) -> Extraction:
+        from app.llm.prompts import EXTRACTION_SYSTEM, build_extraction_message
+
+        return self.parse(EXTRACTION_SYSTEM, build_extraction_message(user_text, context), Extraction)
 
     def respond(self, plan: TurnPlan, history: list[dict], user_text: str) -> str:
         from app.llm.prompts import RESPOND_SYSTEM, build_respond_messages

@@ -510,3 +510,30 @@ def test_off_topic_after_failed_verification_does_not_crash(convo, fixtures):
         assert leaks(fixtures, r.reply) == []
     assert convo.state.verification.failed_attempts == 1
 
+
+REP_WITHOUT_HOLDER_NAME = X(caller_role="representative", representative_name="David Chen",
+                            relationship_to_policyholder="son",
+                            identity={"dob": "March 15, 1985", "phone": "650-521-2836", "id_last4": "4472"})
+
+
+def test_representative_never_learns_policyholder_name_from_the_record(make_convo):
+    """Regression: with a consent timeout, the reply named the policyholder
+    ("I've sent Margaret a request") although the caller never said the name."""
+    convo = make_convo("timeout")
+    r = convo.say("I'm David Chen calling for my mother. DOB March 15, 1985, phone 650-521-2836, "
+                  "SSN last four 4472.", REP_WITHOUT_HOLDER_NAME)
+    assert convo.state.verification.verified and convo.state.consent.status == "timed_out"
+    assert "margaret" not in r.reply.lower() and "chen" not in r.reply.replace("David Chen", "").lower()
+    assert "I've sent them a request" in r.reply and "the policyholder's approval" in r.reply
+    r = convo.say("Can you at least say if it was denied?", X(intents=["denial_question"]))
+    assert "margaret" not in r.reply.lower()
+
+
+def test_representative_name_reference_after_approval(make_convo):
+    convo = make_convo("default")
+    r = convo.say("I'm David Chen calling for my mother ...", REP_WITHOUT_HOLDER_NAME)
+    assert convo.state.cleared and "The policyholder has approved the request" in r.reply
+    # When the caller did name the policyholder, their wording is used.
+    convo = make_convo("default")
+    r = convo.say(DAVID_TEXT, DAVID_EX)
+    assert "Margaret has approved the request" in r.reply

@@ -285,7 +285,9 @@ claim data is ever placed in an LLM prompt. The output guard is a backstop.
   `status_sequence` within the same turn. `default` (pending, approved) clears
   the call; `timeout` (pending x5) discloses nothing and offers a callback or a
   human transfer. A caller who isn't on file gets no claim data and a human
-  offer. The UI toggle picks the scenario.
+  offer. The UI toggle picks the scenario. Until consent is approved, the agent
+  refers to the policyholder only by the name the caller gave (or "the
+  policyholder"), never by the name on the record.
 - `documents_needed` names map to guideline keys through an explicit alias table
   (`pathology report -> original pathology report`, `office note -> treating
   provider office note`; `diagnosis report` has no specific entry, so the

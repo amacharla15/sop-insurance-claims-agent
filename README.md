@@ -304,7 +304,7 @@ mock outbox.
 
 ## Tests
 
-`pytest` runs 134 offline tests (no key, no network):
+`pytest` runs 135 offline tests (no key, no network):
 
 - verification normalization and matching, aliases, national-ID slot
 - memory carry-over, corrections, masking
@@ -319,6 +319,7 @@ mock outbox.
 - the Anthropic and OpenAI clients against a local mock HTTP server (request
   shape and response parsing; no real API call)
 - the HTTP API with FastAPI's TestClient
+- `scripts/run_scenarios.py` itself, with every scenario's checks run offline
 
 ## Known limitations
 

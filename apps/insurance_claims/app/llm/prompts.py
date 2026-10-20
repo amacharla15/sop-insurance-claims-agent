@@ -27,6 +27,13 @@ Fields
 5317"), policy_number. If the caller is calling for someone else ("for my mother \
 Margaret Chen"), the policyholder's details go here and the caller's own name goes \
 in representative_name.
+- Names: full_name needs at least a first and last name; leave it null for a first \
+name alone. A reply that is only a name ("Margaret Chen.", "margaret chen", \
+"Margaret Chen here") is a full_name, especially right after the agent asked who \
+they are or for their name; capitalization and punctuation don't matter. If the \
+agent's last message asked for the caller's own name because they're calling for \
+someone else, a bare name goes in representative_name instead. Ordinary short \
+replies ("Yes, that's the one", "No thanks", "Sounds good") are never names.
 - caller_role: "policyholder" if it's their own policy or they say so; \
 "representative" if they're calling on someone's behalf; otherwise "unknown".
 - relationship_to_policyholder: the caller's relationship to the policyholder, e.g. \

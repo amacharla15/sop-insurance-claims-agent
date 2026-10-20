@@ -102,6 +102,8 @@ def test_anthropic_extract_request_and_parse(mock_api):
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert "thinking" not in body and "temperature" not in body
     assert "Caller message" in body["messages"][0]["content"]
+    assert "A reply that is only a name" in body["system"][0]["text"] if isinstance(body["system"], list) \
+        else "A reply that is only a name" in body["system"]
 
 
 def test_anthropic_respond_text(mock_api):
@@ -153,3 +155,12 @@ def test_respond_messages_mask_identity_and_start_with_user():
     blob = json.dumps(messages)
     for secret in ("1985-03-15", "margaret@email.com", "4472", "650-521-2836"):
         assert secret not in blob
+
+
+def test_extraction_prompt_covers_bare_name_replies():
+    from app.llm.prompts import EXTRACTION_SYSTEM
+    assert "A reply that is only a name" in EXTRACTION_SYSTEM
+    assert "\"Margaret Chen.\"" in EXTRACTION_SYSTEM
+    assert "goes in representative_name instead" in EXTRACTION_SYSTEM
+    assert "\"Yes, that's the one\"" in EXTRACTION_SYSTEM and "never names" in EXTRACTION_SYSTEM
+    assert "leave it null for a first" in EXTRACTION_SYSTEM

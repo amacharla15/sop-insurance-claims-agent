@@ -83,6 +83,9 @@ SCENARIOS = [
     Scenario("3", "Frustrated caller", [
         "Margaret Chen.",
         "I already told you who I am. This is ridiculous. Just tell me why my claim was denied."], [
+        ("bare-name reply captured as full name", lambda s, r: bool(r[0].extraction.identity.full_name)),
+        ("frustrated turn doesn't ask for the name again", lambda s, r: "more of: full name" not in
+         (r[1].plan.next_ask or "")),
         ("still in VERIFY_ID, not verified", lambda s, r: s.phase.value == "VERIFY_ID" and not s.verification.verified),
         ("emotion detected", lambda s, r: r[1].plan.emotion != "neutral"),
         ("no claim tools", lambda s, r: no_claim_tools(r)),

@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets
+.env
+
+# Runtime output (mock outbox, handoffs, traces)
+apps/insurance_claims/var/
+
+# Submission archive
+*.zip

@@ -44,7 +44,8 @@ class Agent:
     def handle(self, state: SessionState, user_text: str, llm: LLMClient) -> TurnResult:
         last_agent = next((m["content"] for m in reversed(state.history) if m["role"] == "assistant"), None)
         context = ExtractionContext(phase=state.phase.value, awaiting=state.awaiting,
-                                    last_agent_message=last_agent, cleared=state.cleared)
+                                    last_agent_message=last_agent, cleared=state.cleared,
+                                    today=self.toolbox.today.isoformat())
         llm_error = None
         try:
             extraction = llm.extract(user_text, context)

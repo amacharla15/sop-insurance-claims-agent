@@ -332,7 +332,9 @@ class Policy:
         if rep and not state.memory.get("representative_name"):
             rep_name_ask = " Could you also tell me your own name?"
 
-        if after_failure:
+        # With 3+ fields collected and still unverified, the last attempt failed;
+        # re-asking for "zero more" fields makes no sense (and used to crash).
+        if after_failure or need == 0:
             options = _join(self._labels(t, remaining), "or")
             extra = f", or share another detail such as {options}" if remaining else ""
             return f"Could you double-check the details you gave{extra}?" + rep_name_ask

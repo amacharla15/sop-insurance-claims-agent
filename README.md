@@ -10,10 +10,47 @@ from a plan the code has already decided.
 Everything lives in [`apps/insurance_claims/`](apps/insurance_claims). The
 build spec is [`SPEC.md`](SPEC.md).
 
-> Status: Docker files are not included in this build (skipped on request).
-> Run it locally with a virtualenv as described below.
+Two ways to run it: [Docker](#run-with-docker) or a [local
+virtualenv](#quick-start-local-venv).
 
 ---
+
+## Run with Docker
+
+The `Dockerfile` and `docker-compose.yml` are in `apps/insurance_claims/`.
+
+```bash
+cd apps/insurance_claims
+docker build -t sop-claims-agent .
+docker run --rm -p 8000:8000 -e ANTHROPIC_API_KEY=sk-ant-... sop-claims-agent
+# open http://localhost:8000
+```
+
+Other providers: add `-e LLM_PROVIDER=openai -e OPENAI_API_KEY=sk-...`, or
+`-e LLM_PROVIDER=offline` to try the harness without a key. You can also start
+it with no key and paste one into the UI. Any variable from the table below can
+be passed with `-e`.
+
+With Compose, which reads the keys from `.env` next to the compose file:
+
+```bash
+cd apps/insurance_claims
+cp .env.example .env               # then put your key in .env
+docker compose up --build          # http://localhost:8000; Ctrl+C to stop
+docker compose down                # add -v to also delete the data volume
+```
+
+What the image does:
+
+- `python:3.12-slim`, dependencies from `requirements.txt`, the app served by
+  uvicorn on port 8000, running as a non-root user.
+- The mock outbox, handoff/callback records and trace logs go to `/data`. Compose
+  keeps them in the `claims-data` volume; with plain `docker run`, add
+  `-v sop-claims-data:/data` to keep them between runs.
+- `.env` is excluded from the image (`.dockerignore`), so keys only ever arrive
+  at runtime through `-e` or Compose.
+- A healthcheck polls `/api/health`.
+- The test suite ships in the image: `docker run --rm sop-claims-agent pytest -p no:cacheprovider`.
 
 ## Quick start (local venv)
 
@@ -72,7 +109,8 @@ Build the submission zip:
 | `SOP_TODAY` | today | Pin the current date (`YYYY-MM-DD`), e.g. for the appeal-deadline check |
 
 `.env` in `apps/insurance_claims/` is read at startup; real environment
-variables win. `.env` is git-ignored.
+variables win. `.env` is git-ignored. In Docker, `SOP_DATA_DIR` is set to
+`/data`.
 
 Model choice: the Anthropic default is `claude-opus-5-5`, called with
 structured output for extraction, `effort: low` to keep turn latency down, and
@@ -329,7 +367,6 @@ mock outbox.
   tools, API and UI are tested; the provider clients are tested against a mock
   server; the quality of real extraction and phrasing is untested until
   `scripts/run_scenarios.py` is run with a key.
-- No Docker files in this build.
 - Sessions live in process memory: a restart loses them, and there is no
   multi-worker support or API authentication (it's a demo).
 - The output guard is pattern-based. It catches IDs, amounts, dates, document

@@ -50,11 +50,50 @@ INSURANCE_WORDS = re.compile(
     r"consent|mother|father|on behalf|healthcare|medical|dental|auto|car|summary", re.I)
 
 
+# Words common in short replies that are never treated as part of a name.
+COMMON_WORDS = {
+    "yes", "yeah", "yep", "yup", "no", "nope", "nah", "ok", "okay", "sure", "fine", "thanks",
+    "thank", "you", "please", "that", "that's", "thats", "this", "it", "its", "it's", "one",
+    "ones", "or", "but", "right", "correct", "exactly", "great", "sounds", "sound", "perfect",
+    "cool", "got", "of", "course", "hi", "hello", "hey", "there", "speaking", "skip", "send",
+    "stop", "wait", "hold", "what", "why", "how", "who", "when", "where", "which", "help",
+    "claim", "claims", "denied", "healthcare", "dental", "auto", "me", "i", "i'm", "im", "am",
+    "are", "be", "do", "don't", "dont", "can", "can't", "cant", "won't", "all", "done", "bye",
+    "goodbye", "later", "nothing", "else", "more", "maybe", "agent", "human", "person",
+    "representative", "transfer", "callback", "number", "ssn", "id", "social", "security",
+    "national", "four", "digits", "name", "full", "verify", "again", "told", "ridiculous",
+    "seriously", "ugh", "anyway", "hmm", "um", "uh", "much", "on", "in", "to", "at", "up",
+    "now", "today", "forever", "long", "way", "too", "time", "back", "busy", "upset",
+    "annoyed", "tired", "waiting", "actually", "honestly", "finally", "literally", "need",
+    "want", "makes", "sense", "true", "well", "morning", "afternoon", "evening", "good",
+}
+NAME_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z'\-]*")
+# The agent's last message asked who the caller is / for their name.
+NAME_ASK_RE = re.compile(r"who am i speaking with|who i'?m speaking with|who'?s calling|"
+                         r"full name|your (own )?name", re.I)
+OWN_NAME_ASK_RE = re.compile(r"your own name", re.I)
+
+
 def _title(name: str) -> str:
     return " ".join(part.capitalize() for part in name.split())
 
 
-def _name_after(pattern: str, text: str) -> str | None:
+def _name_like(tokens: list[str], allow_lowercase: bool) -> bool:
+    """2-4 word-shaped tokens, none a common word. Unless lowercase is allowed
+    (the caller types in lowercase and was just asked for a name), every token
+    must be capitalized, so "It's taking forever" is not read as a name."""
+    if not 2 <= len(tokens) <= 4:
+        return False
+    for token in tokens:
+        low = token.lower()
+        if not NAME_TOKEN_RE.fullmatch(token) or low in COMMON_WORDS or low in NAME_STOP:
+            return False
+        if token[0].islower() and (not allow_lowercase or (low.endswith("ing") and len(low) > 5)):
+            return False
+    return True
+
+
+def _name_after(pattern: str, text: str, allow_lowercase: bool) -> str | None:
     m = re.search(pattern + r"\s+([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*){0,3})", text, re.I)
     if not m:
         return None
@@ -63,7 +102,24 @@ def _name_after(pattern: str, text: str) -> str | None:
         if token.lower() in NAME_STOP:
             break
         tokens.append(token)
-    return _title(" ".join(tokens[:3])) if len(tokens) >= 2 else None
+    tokens = tokens[:3]
+    return _title(" ".join(tokens)) if _name_like(tokens, allow_lowercase) else None
+
+
+def _bare_name(text: str, asked_for_name: bool, has_other_identity: bool) -> str | None:
+    """A reply that is just a name: "Margaret Chen.", "margaret chen", "Hi, Margaret
+    Chen here", or a name followed by identity details ("Margaret Chen, 03/15/1985")."""
+    body = re.sub(r"^\s*(hi|hello|hey)\b[\s,!.]*", "", text, flags=re.I).strip()
+    m = re.search(r"[,;]|\s-\s", body)
+    first, rest = (body[:m.start()], body[m.end():]) if m else (body, "")
+    if rest.strip() and not has_other_identity:
+        return None
+    first = re.sub(r"\s+(here|speaking)\s*$", "", first.strip().rstrip(".!"), flags=re.I)
+    if "?" in first:
+        return None
+    tokens = first.split()
+    allow_lowercase = asked_for_name and not any(c.isupper() for c in first)
+    return _title(" ".join(tokens)) if _name_like(tokens, allow_lowercase) else None
 
 
 def _any(patterns: list[str], text: str) -> bool:
@@ -102,10 +158,13 @@ class OfflineLLM:
         if m := LAST4_RE.search(PHONE_RE.sub(" ", no_dates)):
             identity["id_last4"] = m.group(1)
 
+        last_agent = context.last_agent_message or ""
+        asked_for_name = context.phase == "VERIFY_ID" and bool(NAME_ASK_RE.search(last_agent))
+        lowercase_ok = asked_for_name and not any(c.isupper() for c in text)
         rep_pattern = r"(?:calling|call)\s+(?:for|on behalf of)\s+(?:my\s+)?(?:(\w+)\s+)?"
         rep_match = re.search(rep_pattern, low)
-        own_name = (_name_after(r"my name is", text) or _name_after(r"name'?s", text)
-                    or _name_after(r"\b(?:i'm|i am|this is|it's)", text))
+        own_name = (_name_after(r"my name is", text, True) or _name_after(r"name'?s", text, True)
+                    or _name_after(r"\b(?:i'm|i am|this is|it's)", text, lowercase_ok))
         if rep_match or re.search(r"on behalf of|for my (mother|mom|father|dad|wife|husband|parent)", low):
             data["caller_role"] = "representative"
             relation = rep_match.group(1) if rep_match else None
@@ -113,8 +172,9 @@ class OfflineLLM:
             relation = relation if relation in RELATIONS else (m.group(1) if m else None)
             if relation in RELATIONS:
                 data["relationship_to_policyholder"] = RELATIONS[relation]
-            holder = (_name_after(r"(?:for|on behalf of)\s+(?:my\s+)?(?:" + "|".join(RELATIONS) + r")?,?", text)
-                      or _name_after(r"(?:her|his|their) name is", text))
+            holder = (_name_after(r"(?:for|on behalf of)\s+(?:my\s+)?(?:" + "|".join(RELATIONS) + r")?,?",
+                                  text, True)
+                      or _name_after(r"(?:her|his|their) name is", text, True))
             if holder:
                 identity["full_name"] = holder
             if own_name and own_name != holder:
@@ -122,6 +182,12 @@ class OfflineLLM:
         else:
             if own_name:
                 identity["full_name"] = own_name
+            elif context.phase == "VERIFY_ID":
+                bare = _bare_name(text, asked_for_name, has_other_identity=bool(identity))
+                if bare and OWN_NAME_ASK_RE.search(last_agent) and "full name" not in last_agent.lower():
+                    data["representative_name"] = bare   # answering "what's your own name?"
+                elif bare:
+                    identity["full_name"] = bare
             if re.search(r"\bi'?m the policyholder|\bmy (own )?(claim|policy)\b", low):
                 data["caller_role"] = "policyholder"
 

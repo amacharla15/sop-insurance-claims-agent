@@ -342,7 +342,7 @@ mock outbox.
 
 ## Tests
 
-`pytest` runs 137 offline tests (no key, no network):
+`pytest` runs 172 offline tests (no key, no network):
 
 - verification normalization and matching, aliases, national-ID slot
 - memory carry-over, corrections, masking
@@ -354,7 +354,9 @@ mock outbox.
   claim switching, disambiguation, a caller switching to representative after
   verification (claim data relocks until consent), and a check that no claim
   data reaches the LLM before clearance
-- the offline extractor on the demo lines
+- the offline extractor on the demo lines, including bare-name replies ("Margaret
+  Chen.") and short replies that must not be read as names, plus every UI
+  quick-fill scenario run through the agent
 - the Anthropic and OpenAI clients against a local mock HTTP server (request
   shape and response parsing; no real API call)
 - the HTTP API with FastAPI's TestClient

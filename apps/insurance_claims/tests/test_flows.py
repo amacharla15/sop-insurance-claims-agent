@@ -494,3 +494,19 @@ def test_role_change_with_consent_timeout_discloses_nothing(make_convo, fixtures
     assert leaks(fixtures, r.reply) == []
     r = convo.say("What does the claim say?", X(case_questions=["claim_summary"]))
     assert convo.phase == "VERIFY_ID" and not set(tool_names(r)) & CLAIM_TOOLS
+
+
+def test_off_topic_after_failed_verification_does_not_crash(convo, fixtures):
+    """Regression: with 3 fields in memory and verification failed, an off-topic
+    or small-talk turn re-asked the step with "need zero more" and raised KeyError."""
+    convo.say("Margaret Chen, 1985-03-16, 4472",
+              X(identity={"full_name": "Margaret Chen", "dob": "1985-03-16", "id_last4": "4472"}))
+    assert convo.state.verification.failed_attempts == 1
+    for ex in (X(scope="out_of_scope"), X(scope="smalltalk")):
+        r = convo.say("Which of those details was wrong?", ex)
+        assert convo.phase == "VERIFY_ID" and not convo.state.verification.verified
+        assert r.plan.next_ask.startswith("Could you double-check the details you gave")
+        assert "date of birth" not in r.reply.lower()    # still no hint which field failed
+        assert leaks(fixtures, r.reply) == []
+    assert convo.state.verification.failed_attempts == 1
+

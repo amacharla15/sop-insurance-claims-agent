@@ -332,7 +332,9 @@ class Policy:
         if rep and not state.memory.get("representative_name"):
             rep_name_ask = " Could you also tell me your own name?"
 
-        if after_failure:
+        # With 3+ fields collected and still unverified, the last attempt failed;
+        # re-asking for "zero more" fields makes no sense (and used to crash).
+        if after_failure or need == 0:
             options = _join(self._labels(t, remaining), "or")
             extra = f", or share another detail such as {options}" if remaining else ""
             return f"Could you double-check the details you gave{extra}?" + rep_name_ask
@@ -456,10 +458,22 @@ class Policy:
         plan.next_ask = ask
 
     # -------------------------------------------------- representative consent
+    @staticmethod
+    def _holder_refs(state: SessionState) -> tuple[str, str, str]:
+        """(subject, object, possessive) for the policyholder before consent.
+
+        Uses the name the caller gave, never the record's: a representative who
+        never named the policyholder must not learn the name from us."""
+        said = state.memory.get("full_name")
+        if said:
+            first = said.split()[0].capitalize()
+            return first, first, f"{first}'s"
+        return "the policyholder", "them", "the policyholder's"
+
     def _start_consent(self, t: Turn) -> None:
         state, plan, memory = t.state, t.plan, t.state.memory
         party_id = state.verification.party_id
-        first = self._policyholder(party_id)["name"].split()[0]
+        who, whom, whose = self._holder_refs(state)
         rep_name = memory.get("representative_name")
         if not rep_name:
             plan.set_goal("identify_representative")
@@ -483,13 +497,13 @@ class Policy:
 
         t.tools.run("send_consent_request", party_id=party_id, rep_name=rep_name,
                     log_args={"party_id": party_id, "scenario": state.consent.scenario})
-        plan.say(f"Thank you. Because you're calling on behalf of {first}, I've sent {first} a "
+        plan.say(f"Thank you. Because you're calling on behalf of {who}, I've sent {whom} a "
                  "request to approve sharing claim information with you.")
         while state.consent.status == "pending":
             t.tools.run("poll_consent")
         plan.events.append(f"consent:{state.consent.status}")
         if state.consent.status == "approved":
-            plan.say(f"{first} has approved the request, so I can help you with the claim now.")
+            plan.say(f"{who[0].upper()}{who[1:]} has approved the request, so I can help you with the claim now.")
             self._goto(t, Phase.RESOLVE_INTENT)
             return self._resolve(t)
         if state.consent.status == "denied":
@@ -500,7 +514,7 @@ class Policy:
             state.awaiting = "transfer_offer"
             return
         plan.set_goal("consent_timeout")
-        plan.say(f"I haven't received {first}'s approval yet, so I'm not able to share any claim "
+        plan.say(f"I haven't received {whose} approval yet, so I'm not able to share any claim "
                  "information right now.")
         plan.next_ask = self._step_ask(t)
         state.awaiting = "consent_choice"

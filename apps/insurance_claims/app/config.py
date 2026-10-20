@@ -10,6 +10,23 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_DIR = APP_ROOT / "fixtures"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+
+def load_dotenv(path: Path = APP_ROOT / ".env") -> None:
+    """Minimal .env support: KEY=VALUE lines; real environment variables win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip().strip('"').strip("'")
+        if value:
+            os.environ.setdefault(key.strip(), value)
+
+
+load_dotenv()
+
 PROVIDERS = ("anthropic", "openai", "offline")
 
 # Defaults can be overridden with LLM_MODEL.
@@ -27,7 +44,7 @@ API_KEY_ENV = {
 
 def data_dir() -> Path:
     """Where the mock outbox, handoff records and trace logs are written."""
-    return Path(os.environ.get("SOP_DATA_DIR", APP_ROOT / "var"))
+    return Path(os.environ.get("SOP_DATA_DIR") or APP_ROOT / "var")
 
 
 def today() -> date:

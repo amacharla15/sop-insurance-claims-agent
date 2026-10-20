@@ -164,3 +164,17 @@ def test_extraction_prompt_covers_bare_name_replies():
     assert "goes in representative_name instead" in EXTRACTION_SYSTEM
     assert "\"Yes, that's the one\"" in EXTRACTION_SYSTEM and "never names" in EXTRACTION_SYSTEM
     assert "leave it null for a first" in EXTRACTION_SYSTEM
+
+
+def test_judge_verdict_through_both_sdks(mock_api):
+    from evals.judge import GROUNDED_SYSTEM, Verdict
+
+    mock_api.next_text = json.dumps({"score": 4, "reasoning": "Supported.", "unsupported_claims": []})
+    verdict = AnthropicLLM("test-key", "claude-opus-5-5").parse(GROUNDED_SYSTEM, "ALLOWED CONTENT: ...", Verdict)
+    assert verdict.score == 4
+    schema = json.dumps(mock_api.requests[-1]["body"]["output_config"]["format"]["schema"])
+    assert '"enum": [1, 2, 3, 4, 5]' in schema
+
+    verdict = OpenAILLM("test-key", "gpt-6-astra").parse(GROUNDED_SYSTEM, "ALLOWED CONTENT: ...", Verdict)
+    assert verdict.score == 4
+    assert mock_api.requests[-1]["body"]["text"]["format"]["strict"] is True

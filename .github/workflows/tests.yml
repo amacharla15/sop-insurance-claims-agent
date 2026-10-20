@@ -1,0 +1,43 @@
+# Offline test suite and offline scenario evals. No API key or network calls.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        working-directory: apps/insurance_claims
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: apps/insurance_claims/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Offline test suite
+        run: pytest
+
+      - name: Scenario evals with the offline stand-in
+        run: python scripts/run_scenarios.py --provider offline --repeat 2
+        env:
+          SOP_DATA_DIR: ${{ runner.temp }}/sop-data

@@ -62,6 +62,8 @@ today's date). Never use a date of birth as a case hint.
   other_process_question: another question about the claims process
   unavailable_info: something a claim record wouldn't contain (their doctor's name, \
 the hospital, medical details, other people's information)
+  account_details: asks to have their own personal details on file read back, \
+confirmed or changed (phone, email, address, date of birth, SSN)
 - missing_document: the document they say they don't have, as they named it.
 - alternatives_unavailable: true only if they say they also can't get the suggested \
 alternatives (no replacement, no copy, provider won't reissue).

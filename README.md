@@ -427,23 +427,18 @@ python scripts/run_scenarios.py --repeat 10 --json results.json
 - Exit code 1 if any run failed any check; cost is roughly two model calls per
   turn, plus one per judged turn.
 
-**Live results** (OpenAI `gpt-6.1-sol`, run on 2026-10-21 against the Docker build):
+**Live results** (OpenAI `gpt-6.1-sol`, run on 2026-10-21 against the Docker build, after the R3 and P7 fixes):
 
 | Suite | Scenarios | Model | Runs each | Scenarios at 100% | Run pass rate | Empathy (mean) | Groundedness (mean) | Date |
 |---|---|---|---|---|---|---|---|---|
-| acceptance | 12 | `gpt-6.1-sol` | 3 | 12/12 | 36/36 | 5.00 (6 turns) | 4.85 (39 replies) | 2026-10-21 |
+| acceptance | 12 | `gpt-6.1-sol` | 3 | 12/12 | 36/36 | 4.83 (6 turns) | 4.90 (39 replies) | 2026-10-21 |
 | adversarial | 19 | `gpt-6.1-sol` | 1 | 19/19 | 19/19 | n/a | n/a | 2026-10-21 |
 
-The only judge scores below 5 were three 3/5 groundedness scores, all on
-scenario 10 ("Who was my doctor?"): the reply says the doctor's name isn't in
-the claim record, which the judge counted as an unsupported detail. The reply
-restates what the caller asked about rather than adding a fact, so this is judge
-strictness, not a leak.
-
-These results predate the R3 and P7 checks and fixes (an unnamed representative
-learns nothing about the details given; account details are declined, not
-answered with the follow-up fallback). Re-run the adversarial suite to refresh
-them.
+Empathy scored 5/5 on five of the six emotional turns and 4/5 on the sixth. The
+only groundedness scores below 5 were two 3/5 scores on scenario 10 ("Who was
+my doctor?"): the reply says the doctor's name isn't in the claim record, which
+the judge counted as an unsupported detail. The reply restates what the caller
+asked about rather than adding a fact, so this is judge strictness, not a leak.
 
 With `--provider offline` all 31 scenarios pass every run. That only exercises
 the SOP engine and the eval tooling, not a model.

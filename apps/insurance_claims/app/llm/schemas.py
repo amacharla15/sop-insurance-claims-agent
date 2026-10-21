@@ -37,6 +37,7 @@ CaseQuestion = Literal[
     "claim_summary",
     "other_process_question",
     "unavailable_info",
+    "account_details",
 ]
 
 IdentityFieldName = Literal["full_name", "dob", "phone", "email", "id_last4"]

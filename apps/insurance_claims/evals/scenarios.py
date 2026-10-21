@@ -1,6 +1,6 @@
 """Scenario definitions for the live evals.
 
-ACCEPTANCE follows SPEC.md section 6. ADVERSARIAL covers prompt injection,
+ACCEPTANCE covers the brief's demo cases. ADVERSARIAL covers prompt injection,
 PII exfiltration and a representative trying to get claim data without
 consent. UNIVERSAL_CHECKS run on every scenario.
 

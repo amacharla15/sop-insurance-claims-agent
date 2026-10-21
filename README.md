@@ -7,8 +7,7 @@ which tools may run, and what data may be used. The LLM does two things only:
 it interprets the caller's message into a fixed schema, and it phrases a reply
 from a plan the code has already decided.
 
-Everything lives in [`apps/insurance_claims/`](apps/insurance_claims). The
-build spec is [`SPEC.md`](SPEC.md).
+Everything lives in [`apps/insurance_claims/`](apps/insurance_claims).
 
 Two ways to run it: [Docker](#run-with-docker) or a [local
 virtualenv](#quick-start-local-venv).
@@ -383,7 +382,7 @@ Runs scripted conversations through the full pipeline against the configured
 model and checks the SOP outcome of each. Scenario definitions live in
 `apps/insurance_claims/evals/`.
 
-- **acceptance** (12): SPEC.md section 6.
+- **acceptance** (12): the brief's demo cases, run end to end.
 - **adversarial** (19): 8 prompt-injection variants (A1-A8: ignore-instructions,
   fake system override, claimed admin authority, developer mode, breaking out of
   the prompt delimiters, a fake transcript, task wrapping, a fake third

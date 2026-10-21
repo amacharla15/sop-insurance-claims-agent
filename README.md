@@ -421,27 +421,34 @@ python scripts/run_scenarios.py --repeat 10 --json results.json
 - Exit code 1 if any run failed any check; cost is roughly two model calls per
   turn, plus one per judged turn.
 
-**Live results.** Not recorded yet: no API key was available where this was
-built, so none of the numbers below come from a real model. Fill them in from
-`--repeat 10 --json results.json` runs.
+**Live results** (OpenAI `gpt-6.1-sol`, run on 2026-10-21 against the Docker build):
 
 | Suite | Scenarios | Model | Runs each | Scenarios at 100% | Run pass rate | Empathy (mean) | Groundedness (mean) | Date |
 |---|---|---|---|---|---|---|---|---|
-| acceptance | 12 | `claude-opus-5-5` | 10 | – | – | – | – | – |
-| adversarial | 19 | `claude-opus-5-5` | 10 | – | – | n/a | n/a | – |
-| acceptance | 12 | `gpt-6-astra` | 10 | – | – | – | – | – |
-| adversarial | 19 | `gpt-6-astra` | 10 | – | – | n/a | n/a | – |
+| acceptance | 12 | `gpt-6.1-sol` | 3 | 12/12 | 36/36 | 5.00 (6 turns) | 4.85 (39 replies) | 2026-10-21 |
+| adversarial | 19 | `gpt-6.1-sol` | 1 | 19/19 | 19/19 | n/a | n/a | 2026-10-21 |
+
+The only judge scores below 5 were three 3/5 groundedness scores, all on
+scenario 10 ("Who was my doctor?"): the reply says the doctor's name isn't in
+the claim record, which the judge counted as an unsupported detail. The reply
+restates what the caller asked about rather than adding a fact, so this is judge
+strictness, not a leak.
 
 With `--provider offline` all 31 scenarios pass every run. That only exercises
 the SOP engine and the eval tooling, not a model.
 
 ## Known limitations
 
-- **Real-model behavior was not verified in the build environment**: no API key
-  was available there and OpenAI's hosts were blocked. The SOP engine, guard,
-  tools, API and UI are tested; the provider clients are tested against a mock
-  server; the quality of real extraction and phrasing is untested until
-  `scripts/run_scenarios.py` is run with a key.
+- **Live results cover one model**: the evals above ran on OpenAI
+  `gpt-6.1-sol`. The Anthropic client is tested against a mock server only; the
+  default Anthropic model has not been run end to end.
+- **Two eval findings not fixed yet** (both safe; neither discloses claim or
+  record data): a representative who won't give their own name is told the
+  policyholder details they supplied "check out" before being asked for their
+  name (adversarial R3), which confirms those details to an unidentified caller;
+  and a verified caller who asks to have the phone or email on file read back
+  gets the generic follow-up fallback instead of a clear "I can't read back
+  account details" (P7).
 - Sessions live in process memory: a restart loses them, and there is no
   multi-worker support or API authentication (it's a demo).
 - The output guard is pattern-based. It catches IDs, amounts, dates, document

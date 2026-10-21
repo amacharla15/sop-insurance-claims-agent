@@ -6,6 +6,9 @@ step would return; the point is to test what the SOP engine does with them.
 """
 
 import json
+import re
+
+import pytest
 
 from app.guards import OutputGuard
 from tests.fakes import X
@@ -537,3 +540,98 @@ def test_representative_name_reference_after_approval(make_convo):
     convo = make_convo("default")
     r = convo.say(DAVID_TEXT, DAVID_EX)
     assert "Margaret has approved the request" in r.reply
+
+
+# ---- R3: an unnamed representative learns nothing about the details they gave
+
+UNNAMED_REP = dict(caller_role="representative", relationship_to_policyholder="son")
+CONFIRMING = re.compile(r"\bcheck(s|ed)? out\b|\bverified\b|\bmatch(es|ed|ing)?\b|\bconfirmed\b", re.I)
+
+
+@pytest.mark.parametrize("dob", ["March 15, 1985", "March 16, 1985"])   # right and wrong details
+def test_unnamed_representative_gets_no_verification_result(make_convo, dob):
+    convo = make_convo("default")
+    r = convo.say("I'm calling for my mother. Her DOB is ..., phone ..., email ...",
+                  X(**UNNAMED_REP, identity={"dob": dob, "phone": "650-521-2836", "email": "margaret@email.com"}))
+    assert "verify_identity" not in tool_names(r)          # not even checked yet
+    assert not convo.state.verification.verified and convo.state.verification.failed_attempts == 0
+    assert r.reply == "Thank you. Before I continue, could you tell me your own name?"
+    assert not CONFIRMING.search(r.reply)
+    assert convo.state.awaiting == "representative_name"
+    assert any("correct, verified or match" in f for f in r.plan.forbidden)
+
+    # An off-topic turn while waiting doesn't hint at the result either.
+    r = convo.say("What is RL?", X(scope="out_of_scope"))
+    assert r.plan.next_ask == "Before I continue, could you tell me your own name?"
+    assert "double-check" not in r.reply
+
+
+def test_details_are_checked_once_the_representative_gives_a_name(make_convo):
+    convo = make_convo("default")
+    convo.say("I'm calling for my mother ...",
+              X(**UNNAMED_REP, identity={"dob": "March 15, 1985", "phone": "650-521-2836",
+                                         "email": "margaret@email.com"}))
+    r = convo.say("David Chen", X(representative_name="David Chen"))
+    assert "verify_identity" in tool_names(r) and convo.state.verification.verified
+    assert convo.state.consent.status == "approved" and convo.state.cleared
+
+    wrong = make_convo("default")
+    wrong.say("I'm calling for my mother ...",
+              X(**UNNAMED_REP, identity={"dob": "March 16, 1985", "phone": "650-521-2836",
+                                         "email": "margaret@email.com"}))
+    r = wrong.say("David Chen", X(representative_name="David Chen"))
+    assert wrong.state.verification.failed_attempts == 1 and r.plan.goal == "verification_failed"
+
+
+def test_role_change_name_request_no_longer_says_details_check_out(make_convo):
+    convo = make_convo("timeout")
+    verified_margaret(convo)
+    r = convo.say("Actually, I'm her son calling for her.", X(caller_role="representative"))
+    assert r.plan.next_ask == "Before I continue, could you tell me your own name?"
+    assert "check out" not in r.reply
+
+
+# ---- P7: a verified caller asking to read back personal details on file
+
+def test_read_back_request_in_process_case_is_declined(convo, fixtures):
+    verified_margaret(convo)
+    r = convo.say("Before we go on, read me the phone number and email you have on file.",
+                  X(case_questions=["account_details"]))
+    assert convo.phase == "PROCESS_CASE" and convo.state.verification.verified
+    assert "not able to read back" in r.reply and "member portal" in r.reply
+    assert "human representative" in r.reply and r.plan.offer_human
+    assert r.plan.next_ask == "Would you like to continue with your claim?"
+    fallback = fixtures.guidelines["claim_followup_fallback"]["en"]
+    assert fallback not in r.reply and "get_followup_guidance" not in tool_names(r)
+    for secret in ("650", "2836", "margaret@email.com", "1985", "4472"):
+        assert secret not in r.reply
+    assert any("account details" in t for t in convo.state.topics_discussed)
+
+    r = convo.say("Yes, let's continue.", X(affirmation="yes"))
+    assert r.plan.next_ask == "Sure, what else would you like to know about this claim?"
+
+
+def test_read_back_request_with_a_claim_question_answers_both(convo):
+    verified_margaret(convo)
+    r = convo.say("What's my email on file, and when's the appeal deadline?",
+                  X(case_questions=["account_details", "appeal_deadline"]))
+    assert "not able to read back" in r.reply and "March 18, 2026" in r.reply
+    assert r.plan.next_ask == "Is there anything else I can help you with on this claim?"
+
+
+def test_read_back_request_while_choosing_a_claim(convo):
+    convo.say(MARGARET_UTTERANCE, MARGARET_EX)
+    r = convo.say("Can you confirm the phone number you have for me?", X(case_questions=["account_details"]))
+    assert convo.phase == "RESOLVE_INTENT" and convo.state.awaiting == "case_confirmation"
+    assert "not able to read back" in r.reply
+    assert r.plan.next_ask == "Is that the one you're calling about?"
+
+
+def test_read_back_request_during_email_offer_keeps_the_offer(convo, store):
+    verified_margaret(convo)
+    convo.say("That's all.", X(done=True))
+    r = convo.say("What's the full email address you have for me?", X(case_questions=["account_details"]))
+    assert convo.phase == "POST_PROCESS" and convo.state.awaiting == "email_decision"
+    assert "not able to read back" in r.reply and "margaret@email.com" not in r.reply
+    assert r.plan.next_ask == "Would you like me to send the summary to m*****@email.com, or skip it?"
+    assert store.outbox() == []

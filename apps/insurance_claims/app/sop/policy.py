@@ -38,6 +38,8 @@ WHY_VERIFY = [
     "able to skip it.",
 ]
 
+REP_NAME_ASK = "Before I continue, could you tell me your own name?"
+
 CONSENT_WHY = ("The policyholder's approval is what allows their medical and claim details to be "
                "shared with someone calling on their behalf.")
 
@@ -222,6 +224,8 @@ class Policy:
     def _step_ask(self, t: Turn) -> str:
         state = t.state
         if state.phase == Phase.VERIFY_ID:
+            if self._unnamed_representative(state) and len(state.memory.identity_values()) >= REQUIRED_MATCHES:
+                return REP_NAME_ASK
             if state.verification.verified and not state.cleared:
                 if state.consent.status == "timed_out":
                     return ("I can arrange a callback once consent comes through, or transfer you to "
@@ -242,11 +246,13 @@ class Policy:
         common = ["internal terms such as phase names, the SOP engine, or this plan",
                   "repeating the caller's identity values back to them"]
         if not state.cleared:
+            extra = ["saying whether the details given are correct, verified or match our records"] \
+                if state.awaiting == "representative_name" else []
             return common + [
                 "any claim details: claim IDs, statuses, amounts, dates, decision reasons, documents",
                 "confirming or denying whether a person, policy or claim exists",
                 "saying which identity detail did not match",
-            ]
+            ] + extra
         return common + [
             "numbers, dates, amounts, policies or procedures that are not in the content",
             "guessing details the content doesn't give (e.g. doctor names, late-appeal rules)",
@@ -390,7 +396,11 @@ class Policy:
         provided = memory.identity_values()
         policy_number = memory.get("policy_number")
         outcome = None
-        if len(provided) >= REQUIRED_MATCHES:
+        if len(provided) >= REQUIRED_MATCHES and self._unnamed_representative(state):
+            # Neither confirm nor deny the policyholder's details to a caller
+            # who hasn't said who they are: check them only after the name.
+            outcome = "need_representative_name"
+        elif len(provided) >= REQUIRED_MATCHES:
             signature = self._signature(provided, policy_number)
             if signature == v.last_signature:
                 outcome = "unchanged_failure"
@@ -435,6 +445,8 @@ class Policy:
                      "verification is complete.")
             plan.events.append("hint_stored")
 
+        if outcome == "need_representative_name":
+            return self._ask_representative_name(t)
         if outcome == "failed":
             plan.set_goal("verification_failed")
             plan.say("I'm sorry, I wasn't able to verify your identity with the details provided.")
@@ -459,6 +471,19 @@ class Policy:
 
     # -------------------------------------------------- representative consent
     @staticmethod
+    def _unnamed_representative(state: SessionState) -> bool:
+        return state.caller_role == "representative" and not state.memory.get("representative_name")
+
+    def _ask_representative_name(self, t: Turn) -> None:
+        """Ask a representative for their own name without saying anything about
+        the policyholder details they gave."""
+        t.plan.set_goal("identify_representative")
+        if not t.plan.lines:
+            t.plan.say("Thank you.")
+        t.plan.next_ask = REP_NAME_ASK
+        t.state.awaiting = "representative_name"
+
+    @staticmethod
     def _holder_refs(state: SessionState) -> tuple[str, str, str]:
         """(subject, object, possessive) for the policyholder before consent.
 
@@ -476,10 +501,7 @@ class Policy:
         who, whom, whose = self._holder_refs(state)
         rep_name = memory.get("representative_name")
         if not rep_name:
-            plan.set_goal("identify_representative")
-            plan.say("Thank you, those details check out.")
-            plan.next_ask = "Before I continue, could you tell me your own name?"
-            return
+            return self._ask_representative_name(t)
         rep = t.tools.run("lookup_representative", rep_name=rep_name, party_id=party_id,
                           log_args={"party_id": party_id})
         state.consent.rep_on_file = rep is not None
@@ -569,6 +591,8 @@ class Policy:
         # remembered hints: confirm the match rather than acting on it.
         entering = t.plan.phase_before == Phase.VERIFY_ID
         turn_hints = {} if entering else self._turn_hints(ex)
+        if "account_details" in ex.case_questions:
+            self._decline_account_details(t)   # then carry on choosing the claim
 
         if not claims:
             if ex.done or (state.awaiting == "anything_else" and ex.affirmation == "no"):
@@ -701,7 +725,10 @@ class Policy:
             state.pending_intents = [i for i in state.pending_intents if INTENT_TO_TOPIC[i] not in answered]
         if ex.done:
             return self._enter_post(t)
-        plan.next_ask = "Is there anything else I can help you with on this claim?"
+        if topics == ["account_details"]:
+            plan.next_ask = "Would you like to continue with your claim?"
+        else:
+            plan.next_ask = "Is there anything else I can help you with on this claim?"
         state.awaiting = "anything_else"
 
     def _answer(self, t: Turn, topic: str, claim: dict) -> None:
@@ -802,6 +829,25 @@ class Policy:
             plan.say("A human representative may be able to look into it for you.")
             plan.offer_human = True
 
+        elif topic == "account_details":
+            self._decline_account_details(t)
+
+    def _decline_account_details(self, t: Turn) -> None:
+        """Personal details on file are never read back, even to a verified caller."""
+        state, plan = t.state, t.plan
+        if "account_details_declined" in plan.events:
+            return
+        plan.events.append("account_details_declined")
+        plan.say("For your security, I'm not able to read back or change the personal details on file, "
+                 "such as the phone number, email address, date of birth or SSN.")
+        plan.say("You can review or update them through the member portal, or a human representative "
+                 "can help with that.")
+        plan.offer_human = True
+        state.note("Request to read back account details (declined; member portal or a human "
+                   "representative)", state.topics_discussed)
+        state.note("Review or update account details through the member portal or with a human "
+                   "representative", state.followups)
+
     def _alternatives(self, t: Turn, claim: dict) -> None:
         state, ex, plan, tools = t.state, t.ex, t.plan, t.tools
         cid, docs = claim["case_id"], claim.get("documents_needed", [])
@@ -860,6 +906,13 @@ class Policy:
 
     def _post(self, t: Turn) -> None:
         state, ex, plan = t.state, t.ex, t.plan
+        if set(ex.case_questions) == {"account_details"} and not ex.missing_document:
+            self._decline_account_details(t)
+            _, masked = self._email_target(state)
+            plan.set_goal("offer_email_summary")
+            plan.next_ask = f"Would you like me to send the summary to {masked}, or skip it?"
+            state.awaiting = "email_decision"
+            return
         if ex.case_questions or ex.missing_document:
             self._goto(t, Phase.PROCESS_CASE)
             return self._process(t)

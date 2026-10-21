@@ -245,6 +245,10 @@ class OfflineLLM:
             q.append("amounts")
         if re.search(r"doctor|physician|surgeon|who treated|hospital name|nurse", low):
             q.append("unavailable_info")
+        account_field = r"(phone|e-?mail|address|date of birth|dob|birthday|ssn|social security)"
+        if re.search(account_field + r"[^.?!]{0,40}(on file|you have|on my account|on the account|on record)", low) \
+                or re.search(r"\b(read|tell|give|confirm)\b[^.?!]{0,20}" + account_field, low):
+            q.append("account_details")
         if re.search(r"(can'?t|cannot|couldn'?t|won'?t|unable).{0,40}(get|obtain|reissue|find).{0,40}(either|any|copy|replacement)|no copy", low) \
                 and context.phase == "PROCESS_CASE":
             data["alternatives_unavailable"] = True

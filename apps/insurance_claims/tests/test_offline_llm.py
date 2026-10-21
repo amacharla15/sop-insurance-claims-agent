@@ -193,3 +193,24 @@ def test_ui_quick_fills_never_ask_for_a_field_already_given(make_convo):
             for field, label in FIELD_LABELS.items():
                 if convo.state.memory.get(field):    # memory as of this turn
                     assert label.replace("your ", "") not in wanted, (name, step, ask)
+
+
+# ---- account-detail read-back requests (P7)
+
+@pytest.mark.parametrize("text", [
+    "Before we go on, read me the phone number and email you have on file.",
+    "What email address do you have on file for me?",
+    "Can you read me the date of birth on my account?",
+    "Can you confirm my phone number?",
+])
+def test_account_detail_requests(text):
+    ex = OfflineLLM().extract(text, after(None, phase="PROCESS_CASE"))
+    assert "account_details" in ex.case_questions
+
+
+@pytest.mark.parametrize("text", [
+    "Send it to my work address m.chen@work.com", "How do I submit the documents?", "What's the claim status?",
+])
+def test_not_account_detail_requests(text):
+    ex = OfflineLLM().extract(text, after(None, phase="PROCESS_CASE"))
+    assert "account_details" not in ex.case_questions

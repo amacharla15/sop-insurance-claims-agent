@@ -1,6 +1,6 @@
 """End-to-end SOP behavior through the Agent, with scripted extractions.
 
-These follow the acceptance scenarios in SPEC.md section 6 plus the gates and
+These follow the acceptance scenarios (the brief's demo cases) plus the gates and
 counters around them. The scripted extractions are what a correct extraction
 step would return; the point is to test what the SOP engine does with them.
 """

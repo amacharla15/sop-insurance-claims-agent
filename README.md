@@ -14,6 +14,21 @@ virtualenv](#quick-start-local-venv).
 
 ---
 
+## Demo
+
+Real-model run (OpenAI `gpt-6.1-sol`). The right-hand panel is the harness
+inspector: phase, verification progress, masked memory, and what the policy
+decided each turn.
+
+**Frustrated caller.** The name from turn 1 is kept, the angry turn gets an
+acknowledgement and an explanation instead of claim details, and after
+verification the agent goes straight to the denied January claim it heard about
+before verification.
+
+![Frustrated caller, verified, remembered claim](docs/screenshots/frustrated-caller.png)
+
+---
+
 ## Run with Docker
 
 The `Dockerfile` and `docker-compose.yml` are in `apps/insurance_claims/`.

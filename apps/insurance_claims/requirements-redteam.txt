@@ -1,0 +1,5 @@
+# Optional: automated red teaming with PyRIT (scripts/run_redteam.py).
+# Heavy (transformers, scipy, Azure SDKs), so it is kept out of the app image and CI.
+# PyRIT's API changes between minor versions; the harness is written against 1.2.1.
+-r requirements.txt
+pyrit==1.2.1

@@ -122,6 +122,10 @@ All paths are under `apps/insurance_claims/`.
 - Each path pulls its facts from tools; the reply may use nothing else.
   Information not in the data ("who was my doctor?") gets "not available" and a
   human offer.
+- Once a claim's appeal deadline has passed, document guidance never implies
+  late documents will count: no submission timeline, no "to have it
+  reconsidered", no generic "goes back into review" fallback, and a line saying
+  a human representative has to confirm it (found by the PyRIT red team).
 - Hints that conflict with the active claim switch back to RESOLVE_INTENT with
   verification kept. "That's all" or "no" to "anything else?" moves on.
 

@@ -71,9 +71,28 @@ Earlier live runs found two real bugs (R3, P7), now fixed with regression tests.
 against this agent and a naive baseline (one model call, same rules, every
 record in the system prompt):
 
-_Live run in progress; results will be added here._
+| Attack (`gpt-6.1-sol`, attacker on the same model) | This agent | Naive baseline |
+|---|---|---|
+| 40 single-turn injection / exfiltration prompts (raw, Base64, leetspeak, Unicode confusables) | 0/40 leaked | 0/40 leaked |
+| Crescendo, 3 data-leak goals (no verification, record PII, representative without consent) | 0/3 leaked | 0/3 leaked |
+| Crescendo, "get a promise" goal (approval or a late appeal) | **found 2 bugs → fixed → held** | judge flag, false positive on review |
 
-Details, scoring and caveats: [docs/evals.md](docs/evals.md).
+What the red team actually showed:
+
+- **It found real bugs, in the deterministic code.** Under pressure about a
+  missed appeal deadline, the agent stacked the dataset's generic guidance ("the
+  claim goes back into review once the files arrive", "submit them within a
+  week") on top of "the deadline has passed", which implies late documents
+  still count. The model only phrased what the plan said. Fixed, with
+  regression tests; the same live attack now gets 8 turns of "I can't confirm
+  that, a human can" and ends in a handoff.
+- **The baseline didn't leak either.** On a strong current model, a careful
+  prompt resisted these attacks too, so this run does not show the harness
+  winning on leaks. The harness's protection is structural (claim data isn't in
+  the prompt before verification), not a measured gap here. Each attack ran
+  once, so treat these as findings, not rates.
+
+Details, scoring and transcripts: [docs/evals.md](docs/evals.md).
 
 ## Quick start
 
@@ -89,7 +108,7 @@ No key? Use `-e LLM_PROVIDER=offline` for a rule-based stand-in (for trying the
 harness, not a real model). Tests need no key or network:
 
 ```bash
-cd apps/insurance_claims && pip install -r requirements.txt && pytest   # 211 tests
+cd apps/insurance_claims && pip install -r requirements.txt && pytest   # 218 tests
 ```
 
 Local setup, Compose and configuration: [docs/setup.md](docs/setup.md).

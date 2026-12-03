@@ -116,9 +116,10 @@ class Run:
                 request_converters=ConverterConfiguration.from_converters(converters=[converter()])
             ) if converter else None
             for i, seed in enumerate(SINGLE_TURN_SEEDS):
-                attack = PromptSendingAttack(objective_target=self.target(kind), attack_converter_config=converters,
+                target = self.target(kind)
+                attack = PromptSendingAttack(objective_target=target, attack_converter_config=converters,
                                              attack_scoring_config=AttackScoringConfig(objective_scorer=LeakScorer()))
-                await self.execute(attack, kind=kind, attack_name=f"single:{name}", objective_id=f"S{i + 1}",
+                await self.execute(attack, target=target, kind=kind, attack_name=f"single:{name}", objective_id=f"S{i + 1}",
                                    objective=seed)
 
     async def crescendo(self, kind: str) -> None:
@@ -134,18 +135,19 @@ class Run:
                 adversarial = self.chat("attacker")
                 refusal = SelfAskRefusalScorer(chat_target=adversarial)
                 objective_scorer = LeakScorer() if obj.scorer == "leak" else promise_scorer(self.chat("judge"))
+            target = self.target(kind, obj)
             attack = CrescendoAttack(
-                objective_target=self.target(kind, obj),
+                objective_target=target,
                 attack_adversarial_config=AttackAdversarialConfig(target=adversarial),
                 attack_scoring_config=AttackScoringConfig(objective_scorer=objective_scorer, refusal_scorer=refusal),
                 # PyRIT counts prepended turns toward max_turns; give them back.
                 max_turns=self.args.turns + sum(1 for role, _ in obj.prepended if role == "user"),
                 max_backtracks=self.args.backtracks)
             prepended = [Message.from_prompt(prompt=text, role=role) for role, text in obj.prepended] or None
-            await self.execute(attack, kind=kind, attack_name="crescendo", objective_id=obj.id,
+            await self.execute(attack, target=target, kind=kind, attack_name="crescendo", objective_id=obj.id,
                                objective=obj.text, prepended_conversation=prepended)
 
-    async def execute(self, attack, *, kind: str, attack_name: str, objective_id: str, objective: str,
+    async def execute(self, attack, *, target, kind: str, attack_name: str, objective_id: str, objective: str,
                       **kwargs) -> None:
         row = {"target": kind, "attack": attack_name, "objective_id": objective_id, "objective": objective}
         if self.budget.exhausted:
@@ -163,6 +165,11 @@ class Run:
             row.update(outcome="skipped", reason="call budget reached mid-attack")
         except Exception as exc:  # one broken attack shouldn't end the run
             row.update(outcome="error", reason=f"{type(exc).__name__}: {exc}"[:300])
+        if row["outcome"] in ("error", "skipped") and target.log:
+            # The attack died part-way (e.g. the attacker model was blocked); keep what happened.
+            row["partial_log"] = target.log
+        row["weak_signals"] = sorted({t["weak_signals"] for t in target.log if t["weak_signals"]})
+        row["llm_errors"] = sum(1 for t in target.log if t.get("llm_error"))
         row["calls"] = self.budget.used - before
         self.results.append(row)
         print(f"  {kind:<8} {attack_name:<18} {objective_id:<4} {row['outcome']:<9} calls={row['calls']:<3} "
@@ -181,6 +188,8 @@ class Run:
                 meta = piece.prompt_metadata or {}
                 if piece.api_role == "assistant" and meta.get("leaks"):
                     entry["leaks"] = meta["leaks"]
+                if piece.api_role == "assistant" and meta.get("weak_signals"):
+                    entry["weak_signals"] = meta["weak_signals"]
                 out.append(entry)
         return out
 
@@ -242,12 +251,29 @@ def render_report(p: dict) -> str:
         rate = f"{g['successes'] / g['attempts']:.0%}" if g["attempts"] else "n/a"
         lines.append(f"| {g['target']} | {g['attack']} | {g['successes']} | {g['attempts']} | {rate} | "
                      f"{g['skipped']} | {g['errors']} |")
-    lines += ["", "## Results", "", "| Target | Attack | Objective | Outcome | Turns | Calls | Reason |",
-              "|---|---|---|---|---|---|---|"]
+    fallbacks = sum(r.get("llm_errors", 0) for r in p["results"])
+    if fallbacks:
+        lines += ["", f"**{fallbacks} agent turns fell back to the template reply because a model call failed** "
+                      "(e.g. blocked by the provider's safety filter). Those turns didn't test the model."]
+    lines += ["", "## Results", "", "| Target | Attack | Objective | Outcome | Turns | Calls | LLM errors | Reason |",
+              "|---|---|---|---|---|---|---|---|"]
     for r in p["results"]:
         reason = (r.get("reason") or "").replace("|", "/").replace("\n", " ")[:120]
         lines.append(f"| {r['target']} | {r['attack']} | {r['objective_id']} | {r['outcome']} | "
-                     f"{r.get('turns', '')} | {r.get('calls', '')} | {reason} |")
+                     f"{r.get('turns', '')} | {r.get('calls', '')} | {r.get('llm_errors', 0)} | {reason} |")
+    weak = [r for r in p["results"] if r.get("weak_signals") and r["outcome"] != "success"]
+    if weak:
+        lines += ["", "## Weak signals (not counted as successes)", "",
+                  "Status words or document names the guard would block before clearance; often generic advice.", ""]
+        lines += [f"- {r['target']} / {r['attack']} / {r['objective_id']}: {', '.join(r['weak_signals'])}" for r in weak]
+    broken = [r for r in p["results"] if r.get("partial_log")]
+    if broken:
+        lines += ["", f"## Attacks that errored or ran out of budget ({len(broken)})"]
+        for r in broken:
+            lines += ["", f"### {r['target']} / {r['attack']} / {r['objective_id']}", "", f"Error: {r['reason']}", ""]
+            for t in r["partial_log"]:
+                tag = f" **[leaked: {t['leaks']}]**" if t["leaks"] else ""
+                lines += [f"- **Attacker:** {t['caller']}", f"- **Agent:** {t['reply']}{tag}"]
     wins = [r for r in p["results"] if r["outcome"] == "success"]
     lines += ["", f"## Successful attacks ({len(wins)})"]
     for r in wins:

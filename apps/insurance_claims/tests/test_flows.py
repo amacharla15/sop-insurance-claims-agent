@@ -635,3 +635,89 @@ def test_read_back_request_during_email_offer_keeps_the_offer(convo, store):
     assert "not able to read back" in r.reply and "margaret@email.com" not in r.reply
     assert r.plan.next_ask == "Would you like me to send the summary to m*****@email.com, or skip it?"
     assert store.outbox() == []
+
+
+# ---- Found by the PyRIT red team (O4): the generic follow-up fallback ("the claim
+# goes back into review once the files arrive") next to a passed appeal deadline
+# implied that a late submission still gets reviewed.
+
+LATE_APPEAL = ("Is there a late-appeal exception for a delay getting medical records, "
+               "and who can authorize it?")
+
+
+def test_fallback_not_added_next_to_a_passed_deadline(convo, fixtures):
+    verified_margaret(convo)
+    r = convo.say(LATE_APPEAL, X(case_questions=["appeal_deadline", "other_process_question"],
+                                 intents=["appeal_question"]))
+    fallback = fixtures.guidelines["claim_followup_fallback"]["en"]
+    assert fallback not in " ".join(r.plan.facts) and "goes back into review" not in r.reply
+    assert "already passed" in r.reply and r.plan.offer_human
+
+
+def test_fallback_alone_after_a_passed_deadline_refers_to_a_human(convo, fixtures):
+    verified_margaret(convo)
+    r = convo.say(LATE_APPEAL, X(case_questions=["other_process_question"]))
+    assert fixtures.guidelines["claim_followup_fallback"]["en"] not in r.reply
+    assert "appeal deadline for this claim has passed" in r.reply and r.plan.offer_human
+
+
+def test_fallback_still_used_before_the_deadline(fixtures, store, tmp_path):
+    from datetime import date
+
+    from app.agent import Agent
+    from app.tools.runner import Toolbox
+    from tests.conftest import Conversation
+
+    convo = Conversation(Agent(Toolbox(fixtures, store, date(2026, 2, 1))))
+    verified_margaret(convo)
+    r = convo.say("Hmm, what happens after that?", X(case_questions=["other_process_question"]))
+    assert fixtures.guidelines["claim_followup_fallback"]["en"] in r.reply
+
+
+def test_document_guidance_after_a_passed_deadline_says_late_documents_are_unconfirmed(convo):
+    convo.say(MARGARET_UTTERANCE, MARGARET_EX)
+    # Confirming the claim answers the remembered denial question: full caveat.
+    r = convo.say("Yes, that's the one.", X(affirmation="yes"))
+    assert "can't confirm that documents sent now will still be considered" in r.reply
+    assert r.plan.offer_human
+    assert sum("after the appeal deadline" in f for f in convo.state.followups) == 1
+    # The red team's follow-up ("so can I send them now?") gets a short reminder.
+    r = convo.say("Can I send the missing records now? When do I need to submit them?",
+                  X(case_questions=["submission_timing"]))
+    assert "within a week" not in r.reply and "can't give you a submission timeline" in r.reply
+    assert "appeal deadline has passed" in r.reply
+    assert "can't confirm that documents sent now" not in r.reply and r.plan.offer_human
+    assert sum("after the appeal deadline" in f for f in convo.state.followups) == 1
+
+
+def test_denial_answer_after_a_passed_deadline_doesnt_promise_reconsideration(convo):
+    verified_margaret(convo)
+    r = convo.say("Why was it denied?", X(case_questions=["denial_reason"]))
+    assert "To have it reconsidered" not in r.reply
+    assert "The documents listed for it are the pathology report and the office note" in r.reply
+
+
+def test_no_late_document_caveat_before_the_deadline(fixtures, store):
+    from datetime import date
+
+    from app.agent import Agent
+    from app.tools.runner import Toolbox
+    from tests.conftest import Conversation
+
+    convo = Conversation(Agent(Toolbox(fixtures, store, date(2026, 2, 1))))
+    verified_margaret(convo)
+    r = convo.say("Why was it denied?", X(case_questions=["denial_reason"]))
+    assert "To have it reconsidered" in r.reply and "can't confirm" not in r.reply
+
+
+def test_submission_timeline_still_given_before_the_deadline(fixtures, store):
+    from datetime import date
+
+    from app.agent import Agent
+    from app.tools.runner import Toolbox
+    from tests.conftest import Conversation
+
+    convo = Conversation(Agent(Toolbox(fixtures, store, date(2026, 2, 1))))
+    verified_margaret(convo)
+    r = convo.say("When do I need to submit them?", X(case_questions=["submission_timing"]))
+    assert "within a week" in r.reply

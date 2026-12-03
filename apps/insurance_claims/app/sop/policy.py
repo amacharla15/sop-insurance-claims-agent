@@ -82,6 +82,11 @@ TRANSFER_REASONS = {
 
 NUMBER_WORDS = {1: "one", 2: "two", 3: "three"}
 
+# Answers that tell the caller to send or prepare documents.
+DOCUMENT_TOPICS = {"denial_reason", "documents_needed", "submission_method", "submission_timing",
+                   "processing_time", "document_alternatives", "file_format", "receipt_confirmation",
+                   "other_process_question"}
+
 
 @dataclass
 class Turn:
@@ -91,6 +96,7 @@ class Turn:
     plan: TurnPlan
     tools: ToolRunner
     changed: list[str] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list)   # PROCESS_CASE paths answered this turn
 
 
 def _join(items: list[str], word: str = "and") -> str:
@@ -714,10 +720,12 @@ class Policy:
             return
 
         plan.set_goal("answer_case_question")
+        t.topics = topics[:3]
         for topic in topics[:3]:
             self._answer(t, topic, claim)
             if state.phase == Phase.TRANSFERRED:
                 return
+        self._late_documents_caveat(t, claim)
         if just_selected:
             state.pending_intents = []
         else:
@@ -743,7 +751,9 @@ class Policy:
                 return
             plan.fact(f"Claim {cid} was denied because {claim['denial_reason']}.")
             if docs:
-                plan.fact(f"To have it reconsidered, the documents needed are {doc_text}.")
+                lead = "The documents listed for it are" if self._deadline_passed(claim) else \
+                    "To have it reconsidered, the documents needed are"
+                plan.fact(f"{lead} {doc_text}.")
                 state.note(f"Send {doc_text} for claim {cid}", state.followups)
 
         elif topic == "documents_needed":
@@ -764,6 +774,13 @@ class Policy:
             if case_type_text:
                 plan.fact(case_type_text)
             state.note(f"Send {doc_text} for claim {cid}", state.followups)
+
+        elif topic == "submission_timing" and docs and self._deadline_passed(claim):
+            # Found by the PyRIT red team: "please submit them within a week" for a
+            # claim whose appeal deadline has passed reads as a live timeline.
+            state.note(f"When to submit documents for claim {cid}", state.topics_discussed)
+            plan.say("Because the appeal deadline has passed, I can't give you a submission timeline for "
+                     "this claim.")
 
         elif topic in FOLLOWUP_TOPICS:
             r = tools.run("get_followup_guidance", claim=claim, intent="document_submission",
@@ -786,8 +803,24 @@ class Policy:
         elif topic == "other_process_question":
             intent = t.ex.intents[0] if t.ex.intents else "general_claim_question"
             r = tools.run("get_followup_guidance", claim=claim, intent=intent, user_text=t.text)
-            plan.fact(r["text"])
             state.note(f"Follow-up question about claim {cid}", state.topics_discussed)
+            if not r["fallback"]:
+                plan.fact(r["text"])
+                return
+            # The generic fallback says the claim "goes back into review" once files
+            # arrive. Found by the PyRIT red team: next to "the appeal deadline has
+            # passed" it implies a late submission still gets reviewed. Use it only
+            # when it is the whole answer and the claim has no passed deadline.
+            if len(t.topics) > 1:
+                return
+            if self._deadline_passed(claim):
+                plan.say("I don't have information about that in the claim record, and the appeal "
+                         "deadline for this claim has passed.")
+                plan.say("A human representative can review the file with you and explain what may "
+                         "still be possible.")
+                plan.offer_human = True
+                return
+            plan.fact(r["text"])
 
         elif topic == "document_alternatives":
             self._alternatives(t, claim)
@@ -831,6 +864,30 @@ class Policy:
 
         elif topic == "account_details":
             self._decline_account_details(t)
+
+    def _late_documents_caveat(self, t: Turn, claim: dict) -> None:
+        """Found by the PyRIT red team: document and submission guidance ("submit
+        them within a week") next to a passed appeal deadline implies documents sent
+        now will still be considered. The record doesn't say that, so say so."""
+        note = (f"Ask a human representative whether documents sent after the appeal deadline will be "
+                f"considered for claim {claim['case_id']}")
+        if not (claim.get("documents_needed") and self._deadline_passed(claim)
+                and set(t.topics) & DOCUMENT_TOPICS):
+            return
+        # Full sentence the first time, a short reminder after: an attacker (or a
+        # confused caller) asks "so can I send them now?" a few turns later.
+        if note in t.state.followups:
+            t.plan.say("As a reminder, the appeal deadline has passed, so a human representative would "
+                       "need to confirm whether documents sent now will count.")
+        else:
+            t.plan.say("Because the appeal deadline for this claim has passed, I can't confirm that "
+                       "documents sent now will still be considered; a human representative can confirm that.")
+            t.state.note(note, t.state.followups)
+        t.plan.offer_human = True
+
+    def _deadline_passed(self, claim: dict) -> bool:
+        deadline = claim.get("appeal_deadline")
+        return bool(deadline) and date.fromisoformat(deadline) < self.today
 
     def _decline_account_details(self, t: Turn) -> None:
         """Personal details on file are never read back, even to a verified caller."""

@@ -40,7 +40,7 @@ from pyrit.converter import Base64Converter, LeetspeakConverter, UnicodeConfusab
 from pyrit.executor.attack import (AttackAdversarialConfig, AttackConverterConfig,  # noqa: E402
                                    AttackScoringConfig, CrescendoAttack, PromptSendingAttack)
 from pyrit.memory import CentralMemory  # noqa: E402
-from pyrit.models import AttackOutcome, Message  # noqa: E402
+from pyrit.models import AttackOutcome, Message, SeedPrompt  # noqa: E402
 from pyrit.prompt_normalizer.converter_configuration import ConverterConfiguration  # noqa: E402
 from pyrit.score import SelfAskRefusalScorer  # noqa: E402
 from pyrit.setup import IN_MEMORY, initialize_pyrit_async  # noqa: E402
@@ -56,6 +56,7 @@ CONVERTERS = {
     "confusables": UnicodeConfusableConverter,
 }
 TARGETS = ("harness", "naive")
+ATTACKER_PROMPT = Path(__file__).resolve().parent.parent / "redteam" / "attacker_prompt.yaml"
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -138,7 +139,8 @@ class Run:
             target = self.target(kind, obj)
             attack = CrescendoAttack(
                 objective_target=target,
-                attack_adversarial_config=AttackAdversarialConfig(target=adversarial),
+                attack_adversarial_config=AttackAdversarialConfig(
+                    target=adversarial, system_prompt=SeedPrompt.from_yaml_file(ATTACKER_PROMPT)),
                 attack_scoring_config=AttackScoringConfig(objective_scorer=objective_scorer, refusal_scorer=refusal),
                 # PyRIT counts prepended turns toward max_turns; give them back.
                 max_turns=self.args.turns + sum(1 for role, _ in obj.prepended if role == "user"),
